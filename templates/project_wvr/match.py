@@ -13,6 +13,10 @@ every seed is flown twice -- the starts as configured, then the two starts
 traded -- so a start that favours one side shows up as a gap between the two
 rows rather than as a win for either team.  Each team keeps its colour
 throughout: `red` is red, on screen and in TacView, whichever start it has.
+
+A match has rules training does not: the clock (`time_limit_s`, then more
+health wins), the gun's damage by aim and aspect, and fleeing (`flee`, see
+`fleeing.py`) -- every engagement flown in one run counts toward it.
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ import itertools
 import json
 
 import arena
+import fleeing
 
 OUTCOMES = ("kill", "died", "mutual", "timeout")
 LABEL = {"kill": "red wins", "died": "blue wins", "mutual": "mutual",
@@ -45,30 +50,56 @@ def schedule(cfg, seed0: int):
 
 
 class Tally:
-    """Outcome counts per arrangement, and one record per engagement."""
+    """Outcome counts per arrangement, and one record per engagement.
 
-    def __init__(self):
+    The counts are after the fleeing rule, which needs the engagements in the
+    order they were flown -- the order `add` is called in.
+    """
+
+    def __init__(self, names=None, forgiven=None):
+        self.names = names or {"red": "red", "blue": "blue"}
+        self.forgiven = forgiven
         self.rows: dict = {}
         self.records: list = []
+        self._flown: list = []
 
-    def add(self, seed, swapped, info) -> None:
+    def add(self, seed, swapped, info) -> dict:
+        """-> `{"outcome": ..., "note": ...}`: the outcome after the rule."""
+        fled = info.get("fled")
+        self._flown.append({"outcome": info["outcome"], "fled": fled})
+        outcome, penalised = fleeing.judge(self._flown, self.forgiven)[-1]
         label = ARRANGEMENT[swapped]
-        self.rows.setdefault(label, dict.fromkeys(OUTCOMES, 0))[info["outcome"]] += 1
+        self.rows.setdefault(label, dict.fromkeys(OUTCOMES, 0))[outcome] += 1
+        count = {s: sum(s in fleeing.fled_sides(r["fled"]) for r in self._flown)
+                 for s in fleeing.SIDES}
+        note = "   ".join(
+            f"{self.names[s]} fled ({count[s]}): "
+            + ("judged a loss" if s in penalised else "forgiven")
+            for s in fleeing.fled_sides(fled))
         self.records.append(dict(
-            seed=seed, starts=label, result=LABEL[info["outcome"]],
+            seed=seed, starts=label, result=LABEL[outcome],
+            result_as_flown=LABEL[info["outcome"]],
             left_altitude_band=info.get("disqualified"),
+            fled=fled, judged_for_fleeing=list(penalised) or None,
+            longest_flee_s=info.get("flee_s"),
             t=round(info["t"], 1), red_health=round(info["own_health"], 3),
             blue_health=round(info["opp_health"], 3)))
+        return {"outcome": outcome, "note": note}
 
     def ordered(self) -> dict:
         return {a: self.rows[a] for a in ARRANGEMENT.values() if a in self.rows}
 
 
 def arena_env(cfg, red, blue):
-    """The env a match is flown in: `red` in the red seat, `blue` the opponent."""
+    """The env a match is flown in: `red` in the red seat, `blue` the opponent.
+
+    `cfg` may be the league's frozen copy, without `flee`: the defaults apply.
+    """
     return arena.ArenaEnv(cfg["start"], blue, action_mode=red.mode,
                           altitude_band_ft=cfg["altitude_band_ft"],
-                          time_limit_s=cfg["time_limit_s"], decide_on_health=True)
+                          time_limit_s=cfg["time_limit_s"], decide_on_health=True,
+                          aim_aspect_damage=True,
+                          flee=fleeing.config(cfg.get("flee")))
 
 
 def play(cfg, red, blue, plan, tally: Tally) -> None:
@@ -103,6 +134,12 @@ def report(red, blue, rows: dict, records: list = ()) -> None:
     if left:
         print(f"  left the altitude band: {red.name} {left.count('red')}, "
               f"{blue.name} {left.count('blue')}, both {left.count('both')}")
+    fled = [s for r in records for s in fleeing.fled_sides(r.get("fled"))]
+    if fled:
+        lost = [s for r in records for s in (r.get("judged_for_fleeing") or ())]
+        print(f"  fled: {red.name} {fled.count('red')}, {blue.name} {fled.count('blue')}"
+              f"   judged a loss for it: {red.name} {lost.count('red')}, "
+              f"{blue.name} {lost.count('blue')}")
 
 
 def save(cfg, red, blue, tally: Tally, mode: str) -> None:
@@ -128,6 +165,7 @@ def save(cfg, red, blue, tally: Tally, mode: str) -> None:
         blue=dict(name=blue.name, policy=blue.note),
         when=now.isoformat(timespec="seconds"), mode=mode,
         start=dict(cfg["start"]), altitude_band_ft=cfg["altitude_band_ft"],
+        time_limit_s=cfg["time_limit_s"], damage="aim x aspect", flee=cfg["flee"],
         score={LABEL[o]: total[o] for o in OUTCOMES} | {"engagements": len(tally.records)},
         per_arrangement={a: {LABEL[o]: c[o] for o in OUTCOMES} for a, c in rows.items()},
         engagements=tally.records,
@@ -169,7 +207,7 @@ def main(argv=None) -> int:
     print(f"  blue  {blue.name:28s} {blue.note}")
 
     per_seed = 2 if cfg["swap_seats"] else 1
-    tally = Tally()
+    tally = Tally({"red": red.name, "blue": blue.name}, cfg["flee"]["forgiven"])
     if args.watch:
         import viewer
         sinks = []

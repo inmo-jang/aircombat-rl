@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="project_wvr 1대1 시합의 교전 규칙: 조준 × 후방 기총 피해와 도망 판정.">
+<title>시합 교전 규칙</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one reading column of plan-view diagrams (north up); each picture carries its numbers underneath */
+:root {
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --ink: #17202C;
+  --muted: #5B6577;
+  --line: #D7DDE6;
+  --red: #C6372D;
+  --blue: #2457C5;
+  --new: #C47F0E;
+  --old: #8B94A4;
+  --sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1219; --surface: #161B24; --ink: #E4E8EF; --muted: #9AA3B3; --line: #2A3240;
+    --red: #F2675C; --blue: #74A1FF; --new: #EBB04B; --old: #7E8797;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1219; --surface: #161B24; --ink: #E4E8EF; --muted: #9AA3B3; --line: #2A3240;
+  --red: #F2675C; --blue: #74A1FF; --new: #EBB04B; --old: #7E8797;
+  color-scheme: dark;
+}
+
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.65; }
+.wrap {
+  max-width: 980px; margin: 0 auto; display: grid; gap: 52px;
+  padding-block: 40px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+section, header { display: grid; gap: 16px; min-width: 0; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 40px); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 22px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+h3 { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 17px; color: var(--muted); max-width: 62ch; }
+.sub { color: var(--muted); max-width: 66ch; }
+code, .mono { font-family: var(--mono); }
+
+/* --- the two rules --- */
+.rules { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.rule.new { border-color: var(--new); }
+.rule .tag { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); }
+.rule.new .tag { color: var(--new); }
+.eq { font-family: var(--mono); font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
+.factors { display: grid; gap: 8px; margin: 0; }
+.factors div { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.factors dt { color: var(--muted); font-size: 14px; }
+.factors dd { margin: 0; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.rule p { color: var(--muted); font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.chips li { border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 13px; background: var(--surface); }
+.chips-label { font-size: 13px; color: var(--muted); }
+
+/* --- diagrams --- */
+.defs-only { position: absolute; width: 0; height: 0; overflow: hidden; }
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.diagram svg { display: block; width: 100%; height: auto; }
+.gridline { stroke: var(--line); stroke-width: 0.7; }
+.jet.red { fill: var(--red); }
+.jet.blue { fill: var(--blue); }
+.band.red { fill: var(--red); fill-opacity: 0.07; }
+.band.blue { fill: var(--blue); fill-opacity: 0.07; }
+.edge { fill: none; stroke-width: 1; stroke-opacity: 0.55; }
+.edge.red, .bore.red { stroke: var(--red); }
+.edge.blue, .bore.blue { stroke: var(--blue); }
+.bore { stroke-width: 1; stroke-dasharray: 3 4; stroke-opacity: 0.6; }
+.los { stroke: var(--ink); stroke-opacity: 0.45; stroke-width: 1; }
+.los-ext { stroke: var(--ink); stroke-opacity: 0.55; stroke-width: 1.2; stroke-dasharray: 2 3; }
+.head { stroke: var(--blue); stroke-width: 1.6; }
+.arc { fill: none; stroke-width: 1.8; }
+.arc.aim { stroke: var(--red); }
+.arc.aa { stroke: var(--blue); }
+.scale, .north { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+.lbl { font-family: var(--sans); font-size: 11px; font-weight: 500; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.lbl.red-t { fill: var(--red); }
+.lbl.blue-t { fill: var(--blue); }
+.lbl.muted { fill: var(--muted); }
+.lbl.big { font-size: 12.5px; font-weight: 600; }
+
+/* --- angle definitions --- */
+.split { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.defs { display: grid; gap: 22px; min-width: 0; }
+.def { display: grid; gap: 8px; }
+.def h3 .mono { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.def p { font-size: 14px; color: var(--muted); }
+.mini { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-family: var(--mono); font-size: 12.5px; text-align: center; background: var(--surface); }
+.mini div { padding: 6px 2px; border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.mini div:last-child { border-right: 0; }
+.mini .k { display: block; color: var(--muted); font-size: 11.5px; }
+
+/* --- scenario cards --- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.card svg { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+.card .body { padding: 14px 16px 16px; display: grid; gap: 10px; align-content: start; }
+.geo { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.note { font-size: 13.5px; color: var(--muted); }
+.rows { display: grid; gap: 6px; }
+.row { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) 8.4em; gap: 10px; align-items: center; font-size: 13px; }
+.row .k { color: var(--muted); }
+.bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--old); transition: width 0.25s ease; }
+.row.new .bar i { background: var(--new); }
+.row.new .k { color: var(--new); font-weight: 600; }
+.row .v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.take { font-weight: 600; font-size: 14px; }
+.legend { font-size: 13px; color: var(--muted); }
+
+/* --- explorer --- */
+.explore { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.panel { display: grid; gap: 18px; min-width: 0; }
+.ctl { display: grid; gap: 4px; }
+.ctl label { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; }
+.ctl output { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ctl small { color: var(--muted); font-size: 12.5px; }
+input[type="range"] { width: 100%; accent-color: var(--ink); }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.presets button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.presets button:hover { border-color: var(--muted); }
+.presets button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.terms { display: grid; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.term { display: grid; gap: 1px; }
+.term span { font-size: 12.5px; color: var(--muted); }
+.term code { font-size: 14px; overflow-wrap: anywhere; }
+.term.result code { color: var(--new); font-weight: 500; }
+.verdict { font-weight: 600; }
+
+/* --- summary --- */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+.two ul { margin: 10px 0 0; padding-left: 1.1em; display: grid; gap: 8px; }
+.two li { max-width: 60ch; }
+.foot { font-size: 13px; color: var(--muted); max-width: 70ch; border-top: 1px solid var(--line); padding-top: 16px; }
+
+/* --- scope note, parts, fleeing --- */
+.scope { display: grid; gap: 4px; padding: 14px 16px; border-radius: 10px; background: var(--surface); border: 1px solid var(--new); font-size: 14px; max-width: 76ch; }
+.scope strong { color: var(--new); }
+.scope span { color: var(--muted); }
+.scope code, .two code { font-size: 0.92em; }
+.part { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--new); font-weight: 500; }
+.subhead { margin-top: 14px; }
+.conds { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; font-size: 14px; color: var(--muted); }
+.conds b, .sub b, .sub strong { color: var(--ink); }
+.diagram.scroll { overflow-x: auto; }
+.diagram.scroll svg { min-width: 480px; }
+.gl { stroke: var(--line); stroke-width: 1; }
+.axis { stroke: var(--muted); stroke-width: 1; }
+.thr { stroke: var(--red); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.clock { fill: none; stroke: var(--blue); stroke-width: 2.2; stroke-linejoin: round; }
+.clock.br { stroke-dasharray: 3 3; stroke-width: 1.6; }
+.run { fill: var(--blue); fill-opacity: 0.8; }
+.runb { fill: var(--blue); fill-opacity: 0.28; }
+.dot { fill: var(--blue); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; font-size: 12.5px; min-width: 0; align-content: start; }
+.tile .num { font-family: var(--mono); color: var(--muted); font-size: 11.5px; }
+.tile .flee { font-weight: 600; color: var(--blue); }
+.tile .flee.none { font-weight: 400; color: var(--muted); }
+.tile.pen { border-color: var(--new); }
+.tile.pen .flee { color: var(--new); }
+.tile .res s { color: var(--muted); }
+
+@media (max-width: 760px) {
+  .rules, .split, .explore, .two { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar i { transition: none; }
+}
+</style>
+</head>
+<body>
+<svg class="defs-only" aria-hidden="true" focusable="false">
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" class="gridline"/>
+    </pattern>
+  </defs>
+</svg>
+
+<main class="wrap">
+  <header>
+    <p class="eyebrow">project_wvr · 1대1 시합</p>
+    <h1>시합 교전 규칙</h1>
+    <p class="lede">시합에 두 가지 규칙이 바뀝니다. 기총 피해는 얼마나 정확히 조준했는지와 상대의 어느 쪽에서 쐈는지에 따라 달라지고, 일방적으로 도망가는 판은 한 대진에서 두 번까지만 봐줍니다.</p>
+    <div class="scope" role="note">
+      <strong>시합에만 적용됩니다.</strong>
+      <span><code>match.py</code>와 리그 경기에만 적용됩니다. 학습(<code>train.py</code>)은 기존 규칙 그대로입니다: 초당 0.33 고정 피해, 도망 판정 없음. 새 규칙에 맞춰 학습하고 싶다면 보상 함수에서 직접 반영하세요. 보상 함수가 받는 <code>info</code>에 <code>ata_lead</code>, <code>aa</code>, <code>range</code>, <code>range_rate</code>가 있습니다.</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="h-rules">
+    <p class="part">1 · 기총 피해</p>
+    <h2 id="h-rules">기존과 신규</h2>
+    <div class="rules">
+      <div class="rule">
+        <span class="tag">기존</span>
+        <p class="eq">초당 피해 = 0.33</p>
+        <p>사격 범위 안이면 위치와 조준에 상관없이 같습니다. 체력 1.0을 다 깎는 데 항상 3.0 s.</p>
+      </div>
+      <div class="rule new">
+        <span class="tag">신규</span>
+        <p class="eq">초당 피해 = 1.0 × 조준 × 후방</p>
+        <dl class="factors">
+          <div><dt>조준</dt><dd>1 − 조준오차 / 30°</dd></div>
+          <div><dt>후방</dt><dd>0.15 + 0.85 × max(0, cos aa)</dd></div>
+        </dl>
+        <p>원뿔 정중앙에서 blue 바로 뒤를 쏘면 1.0, 정면이나 옆에서 쏘면 최대 0.15.</p>
+      </div>
+    </div>
+    <span class="chips-label">두 규칙에 공통</span>
+    <ul class="chips">
+      <li>사격 범위: 조준오차 30° 이내, 거리 150–1,500 m</li>
+      <li>범위 안에 1초 머물러 락이 걸린 뒤부터 피해</li>
+      <li>체력 1.0</li>
+      <li>거리는 피해 크기와 무관</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-angles">
+    <h2 id="h-angles">두 각도</h2>
+    <div class="split">
+      <figure class="diagram" id="def-fig"></figure>
+      <div class="defs">
+        <div class="def">
+          <h3>조준오차<span class="mono">ATA</span></h3>
+          <p>red 기수 방향과 조준점 사이의 각도입니다. 0°면 원뿔 정중앙, 30°면 원뿔 가장자리입니다. 조준점은 탄이 도착할 때 blue가 있을 위치(리드)입니다.</p>
+          <div class="mini" id="mini-aim"></div>
+          <p class="legend">위: 조준오차 · 아래: 조준 요소</p>
+        </div>
+        <div class="def">
+          <h3>aa<span class="mono">aspect angle</span></h3>
+          <p>시선 연장선과 blue 진행 방향 사이의 각도로, red가 blue의 어느 쪽에 있는지를 나타냅니다. 0°면 blue 바로 뒤, 90°면 옆, 180°면 정면입니다.</p>
+          <div class="mini" id="mini-aa"></div>
+          <p class="legend">위: aa · 아래: 후방 요소</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-cases">
+    <h2 id="h-cases">배치별 비교</h2>
+    <p class="sub">모두 red가 blue를 쏘는 상황입니다. 원뿔은 red의 사격 범위이고, 가운데로 갈수록 진하게 칠한 것은 신규 규칙에서 조준 요소가 커지는 모습입니다. 막대는 초당 피해, 오른쪽 시간은 락이 걸린 뒤 체력 1.0을 다 깎는 데 걸리는 시간입니다.</p>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section aria-labelledby="h-explore">
+    <h2 id="h-explore">직접 배치해 보기</h2>
+    <div class="explore">
+      <div class="panel">
+        <figure class="diagram" id="ex-fig"></figure>
+        <p class="legend">점선: 시선 연장선 · 파란 선: blue 진행 방향 · 두 선 사이 각도가 aa</p>
+      </div>
+      <div class="panel">
+        <div class="presets" role="group" aria-label="미리 정한 배치">
+          <button type="button" id="p-tail" data-aim="0" data-aa="0">꼬리 정중앙</button>
+          <button type="button" id="p-quarter" data-aim="10" data-aa="45">비스듬히 뒤</button>
+          <button type="button" id="p-beam" data-aim="0" data-aa="90">옆</button>
+          <button type="button" id="p-head" data-aim="0" data-aa="180">정면</button>
+        </div>
+        <div class="ctl">
+          <label for="ex-aim">조준오차 <output id="ex-aim-v" for="ex-aim">10°</output></label>
+          <input type="range" id="ex-aim" min="0" max="30" step="1" value="10">
+          <small>0° 원뿔 정중앙 · 30° 원뿔 가장자리</small>
+        </div>
+        <div class="ctl">
+          <label for="ex-aa">aa <output id="ex-aa-v" for="ex-aa">45°</output></label>
+          <input type="range" id="ex-aa" min="0" max="180" step="5" value="45">
+          <small>0° blue 바로 뒤 · 90° 옆 · 180° 정면</small>
+        </div>
+        <div class="terms">
+          <div class="term"><span>조준 요소</span><code id="t-aim"></code></div>
+          <div class="term"><span>후방 요소</span><code id="t-asp"></code></div>
+          <div class="term result"><span>신규 초당 피해</span><code id="t-new"></code></div>
+          <div class="rows">
+            <div class="row"><span class="k">기존</span><span class="bar"><i id="b-old"></i></span><span class="v" id="v-old"></span></div>
+            <div class="row new"><span class="k">신규</span><span class="bar"><i id="b-new"></i></span><span class="v" id="v-new"></span></div>
+          </div>
+          <p class="verdict" id="verdict"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-flee">
+    <p class="part">2 · 도망 판정</p>
+    <h2 id="h-flee">언제 도망으로 보나</h2>
+    <div class="split">
+      <figure class="diagram" id="flee-fig"></figure>
+      <div class="defs">
+        <p class="sub">아래 네 가지가 모두 맞는 동안 그 기체는 <strong>도망 중</strong>입니다. 그림에서는 blue가 도망 중입니다.</p>
+        <ol class="conds">
+          <li><b>3 km 넘게</b> 떨어져 있다. 사거리(1.5 km)의 두 배입니다. 꼬리를 물린 채 하는 근접 방어 기동은 도망이 아닙니다.</li>
+          <li>거리가 <b>벌어지는 중</b>이다.</li>
+          <li>상대가 <b>내 뒤쪽</b>에 있다. 내 날개 끝을 잇는 선(3-9 선)보다 뒤입니다.</li>
+          <li>상대는 <b>나를 향하고</b> 있다. 둘 다 등을 돌리고 멀어지는 것은 도망이 아닙니다.</li>
+        </ol>
+      </div>
+    </div>
+
+    <h3 class="subhead">도망 시간 재기</h3>
+    <p class="sub">도망이 끊겨도 2초 이내에 다시 도망하면 하나로 이어서 셉니다. 끊긴 시간도 포함합니다. 2초 넘게 끊기면 0으로 돌아갑니다. 한 번에 이어서 <b>30초</b>를 채우면 그 판은 <b>도망한 판</b>입니다.</p>
+    <figure class="diagram scroll" id="clock-fig"></figure>
+
+    <h3 class="subhead">한 대진에서 두 번까지</h3>
+    <p class="sub">한 대진(10판)에서 판 순서대로 셉니다. 처음 두 번은 결과를 그대로 둡니다. 세 번째부터 도망한 판은 결과와 상관없이 <b>도망한 쪽의 패</b>입니다. 같은 판에서 두 팀 모두 세 번째 이상이면 무승부입니다.</p>
+    <div class="tiles" id="tiles"></div>
+    <p class="legend">예시: blue가 2, 3, 5, 8번째 판에서 도망한 경우. 5번째와 8번째 판은 blue가 체력에서 앞섰어도 blue의 패가 됩니다.</p>
+  </section>
+
+  <section aria-labelledby="h-sum">
+    <h2 id="h-sum">정리</h2>
+    <div class="two">
+      <div>
+        <h3>달라지는 것</h3>
+        <ul>
+          <li>꼬리를 잡는 것이 핵심이 됩니다. 뒤에서 정확히 조준하면 기존보다 최대 3배 빨리 격추합니다.</li>
+          <li>정면이나 옆에서 쏘면 피해가 0.15 이하로 줄어듭니다. 정면으로 마주 지나가며 서로 깎는 것만으로는 잘 격추되지 않습니다.</li>
+          <li>원뿔 안에 들어가기만 하면 되던 것이, 원뿔 중앙에 정확히 두어야 하는 것으로 바뀝니다.</li>
+          <li>체력에서 조금 앞선 뒤 달아나 시간을 끄는 것은 한 대진에 두 번까지만 통합니다.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>그대로인 것</h3>
+        <ul>
+          <li>학습(<code>train.py</code>) 환경 전체</li>
+          <li>사격 범위: 조준오차 30° 이내, 거리 150–1,500 m</li>
+          <li>락: 범위 안에 1초</li>
+          <li>체력 1.0, 시간 제한 120 s. 시간이 다 되면 체력이 많은 쪽이 이기고, 차이가 0.02 이내면 무승부(timeout)</li>
+          <li>고도 실격: 20,000 ft ± 1,000 ft</li>
+        </ul>
+      </div>
+    </div>
+    <p class="foot">그림은 위에서 내려다본 평면도이고 위쪽이 북쪽입니다. 실제 계산은 고도 차이까지 포함한 3차원이며, 조준오차는 리드를 반영한 조준점을 기준으로 잽니다. 그림에서는 이해를 돕기 위해 조준점을 blue 위치에 그렸습니다.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const D2R = Math.PI / 180;
+  const OLD = 0.33;
+  const aimF = e => Math.max(0, 1 - e / 30);
+  const aspF = aa => 0.15 + 0.85 * Math.max(0, Math.cos(aa * D2R));
+  const rateNew = (e, aa) => aimF(e) * aspF(aa);
+  const f2 = x => (Math.round(x * 100 + 1e-9) / 100).toFixed(2);
+  const tStr = r => r > 0.0005 ? (1 / r).toFixed(1) + ' s' : '피해 없음';
+  const n = v => v.toFixed(1);
+  const pt = (x, y, a, r) => [x + Math.sin(a * D2R) * r, y - Math.cos(a * D2R) * r];
+
+  function compare(r) {
+    if (r <= 0.0005) return '신규에서는 피해 없음';
+    const k = r / OLD;
+    if (Math.abs(k - 1) < 0.05) return '기존과 거의 같음';
+    return k > 1 ? `신규가 ${k.toFixed(1)}배 빠르게 깎음` : `신규가 ${(1 / k).toFixed(1)}배 느리게 깎음`;
+  }
+
+  // a fighter seen from above, nose up; rotate(heading) turns it clockwise from north
+  const JET = 'M0,-11 L2.2,-4 L10,2.5 L10,4.6 L2.2,2.4 L1.6,7.4 L4.6,9.6 L4.6,11.2 L0,10 L-4.6,11.2 L-4.6,9.6 L-1.6,7.4 L-2.2,2.4 L-10,4.6 L-10,2.5 L-2.2,-4 Z';
+  const jet = (x, y, h, team) =>
+    `<path class="jet ${team}" d="${JET}" transform="translate(${n(x)} ${n(y)}) rotate(${h}) scale(1.25)"/>`;
+  const line = (x1, y1, x2, y2, cls) =>
+    `<line class="${cls}" x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"/>`;
+  const text = (x, y, s, cls = '', anchor = 'middle') =>
+    `<text class="lbl ${cls}" x="${n(x)}" y="${n(y)}" text-anchor="${anchor}" dominant-baseline="middle">${s}</text>`;
+
+  // the +-30 deg sight; six stacked wedges, so the middle is darkest
+  function cone(x, y, h, L, team) {
+    let s = '';
+    for (let k = 0; k < 6; k++) {
+      const half = 30 * (6 - k) / 6;
+      const [x1, y1] = pt(x, y, h - half, L), [x2, y2] = pt(x, y, h + half, L);
+      s += `<path class="band ${team}" d="M${n(x)},${n(y)} L${n(x1)},${n(y1)} A${L},${L} 0 0 1 ${n(x2)},${n(y2)} Z"/>`;
+    }
+    const [x1, y1] = pt(x, y, h - 30, L), [x2, y2] = pt(x, y, h + 30, L), [xc, yc] = pt(x, y, h, L);
+    s += `<path class="edge ${team}" d="M${n(x1)},${n(y1)} L${n(x)},${n(y)} L${n(x2)},${n(y2)}"/>`;
+    s += line(x, y, xc, yc, `bore ${team}`);
+    return s;
+  }
+
+  function arc(x, y, a1, a2, r, cls) {
+    const [x1, y1] = pt(x, y, a1, r), [x2, y2] = pt(x, y, a2, r);
+    const large = Math.abs(a2 - a1) > 180 ? 1 : 0, sweep = a2 > a1 ? 1 : 0;
+    return `<path class="arc ${cls}" d="M${n(x1)},${n(y1)} A${r},${r} 0 ${large} ${sweep} ${n(x2)},${n(y2)}"/>`;
+  }
+
+  // --- angle definitions -----------------------------------------------------
+  (function defFigure() {
+    const W = 360, H = 290, rx = 120, ry = 270, L = 200, d = 150, e = 15, aa = 60;
+    const [bx, by] = pt(rx, ry, e, d), bh = e + aa;
+    const [ex, ey] = pt(bx, by, e, 72), [hx, hy] = pt(bx, by, bh, 72), [cx, cy] = pt(rx, ry, 0, L);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="조준오차 15도, aa 60도인 배치에서 두 각도를 표시한 평면도">`;
+    s += `<rect width="${W}" height="${H}" fill="url(#grid)"/>`;
+    s += cone(rx, ry, 0, L, 'red');
+    s += line(rx, ry, bx, by, 'los') + line(bx, by, ex, ey, 'los-ext') + line(bx, by, hx, hy, 'head');
+    s += arc(rx, ry, 0, e, 78, 'aim') + arc(bx, by, e, bh, 38, 'aa');
+    s += jet(rx, ry, 0, 'red') + jet(bx, by, bh, 'blue');
+    const [ta, tb] = pt(rx, ry, e + 2, 90);
+    s += text(ta + 4, tb, '조준오차 15°', 'red-t big', 'start');
+    const [ua, ub] = pt(bx, by, e + aa / 2, 56);
+    s += text(ua + 4, ub, 'aa 60°', 'blue-t big', 'start');
+    s += text(cx, cy - 10, 'red 기수 방향', 'red-t');
+    s += text(ex, ey - 10, '시선 연장선');
+    s += text(hx + 6, hy, 'blue 진행 방향', 'blue-t', 'start');
+    s += text(rx + 18, ry - 2, 'red', 'red-t', 'start');
+    s += text(bx - 16, by + 4, 'blue', 'blue-t', 'end');
+    document.getElementById('def-fig').innerHTML = s + '</svg>';
+
+    const cell = (k, v) => `<div><span class="k">${k}</span>${v}</div>`;
+    document.getElementById('mini-aim').innerHTML =
+      [0, 10, 15, 20, 30].map(a => cell(a + '°', f2(aimF(a)))).join('');
+    document.getElementById('mini-aa').innerHTML =
+      [0, 30, 45, 60, 90].map(a => cell(a === 90 ? '90°+' : a + '°', f2(aspF(a)))).join('');
+  })();
+
+  // --- scenario cards --------------------------------------------------------
+  const CASES = [
+    { t: '꼬리를 잡고 정중앙', aim: 0, aa: 0,
+      note: 'blue 바로 뒤에서 원뿔 한가운데에 둔 경우. 신규 규칙에서 가장 강한 사격입니다.' },
+    { t: '꼬리를 잡았지만 15° 빗나감', aim: 15, aa: 0,
+      note: '위치는 좋지만 조준점이 원뿔 중앙에서 15° 벗어난 경우.' },
+    { t: '비스듬히 뒤에서', aim: 10, aa: 45,
+      note: 'blue의 뒤쪽 45°에서 조준오차 10°로 쏜 경우.' },
+    { t: '옆에서 정중앙', aim: 0, aa: 90,
+      note: 'blue가 red 앞을 가로질러 가는 경우. 정확히 조준해도 후방 요소는 0.15입니다.' },
+    { t: '정면으로 마주 봄', aim: 0, aa: 180, both: true,
+      note: '둘 다 서로를 원뿔 정중앙에 둔 경우. red와 blue가 똑같이 깎여서, 기존 규칙에서 동시 격추와 체력 동점이 많이 나오던 배치입니다.' },
+    { t: '원뿔 가장자리 근처', aim: 25, aa: 0,
+      note: '꼬리는 잡았지만 원뿔 가장자리에 걸친 경우. 원뿔 안에만 있으면 되던 기존과 달리 피해가 거의 없습니다.' },
+  ];
+
+  function cardScene(c) {
+    const W = 260, H = 196, rx = 130, ry = 174, d = 100, L = 140;
+    const [bx, by] = pt(rx, ry, c.aim, d), bh = c.aim + c.aa;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${c.t}: 조준오차 ${c.aim}도, aa ${c.aa}도">`;
+    s += `<rect width="${W}" height="${H}" fill="url(#grid)"/>`;
+    s += cone(rx, ry, 0, L, 'red');
+    if (c.both) s += cone(bx, by, bh, L, 'blue');
+    s += line(rx, ry, bx, by, 'los');
+    s += jet(rx, ry, 0, 'red') + jet(bx, by, bh, 'blue');
+    s += text(rx + 18, ry + 4, 'red', 'red-t', 'start');
+    s += text(bx + 20, by, 'blue', 'blue-t', 'start');
+    return s + '</svg>';
+  }
+
+  const pct = r => (Math.min(1, r) * 100).toFixed(1) + '%';
+  const rows = r => `<div class="rows">
+      <div class="row"><span class="k">기존</span><span class="bar"><i style="width:${pct(OLD)}"></i></span><span class="v">${f2(OLD)}/s · ${tStr(OLD)}</span></div>
+      <div class="row new"><span class="k">신규</span><span class="bar"><i style="width:${pct(r)}"></i></span><span class="v">${f2(r)}/s · ${tStr(r)}</span></div>
+    </div>`;
+
+  document.getElementById('cards').innerHTML = CASES.map(c => {
+    const r = rateNew(c.aim, c.aa);
+    const take = compare(r) + (c.both ? ' (red, blue 모두)' : '');
+    return `<article class="card">${cardScene(c)}<div class="body">
+        <h3>${c.t}</h3>
+        <p class="geo">조준오차 ${c.aim}° · aa ${c.aa}°</p>
+        <p class="note">${c.note}</p>
+        ${rows(r)}
+        <p class="take">${take}</p>
+      </div></article>`;
+  }).join('');
+
+  // --- explorer --------------------------------------------------------------
+  function explorerScene(e, aa) {
+    const W = 360, H = 300, rx = 180, ry = 280, L = 230, d = 138;   // L = 1,500 m
+    const [bx, by] = pt(rx, ry, e, d), bh = e + aa;
+    const [ex, ey] = pt(bx, by, e, 58), [hx, hy] = pt(bx, by, bh, 58);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="red가 조준오차 ${e}도, aa ${aa}도에서 blue를 쏘는 평면도">`;
+    s += `<rect width="${W}" height="${H}" fill="url(#grid)"/>`;
+    s += cone(rx, ry, 0, L, 'red');
+    s += line(rx, ry, bx, by, 'los') + line(bx, by, ex, ey, 'los-ext') + line(bx, by, hx, hy, 'head');
+    if (e > 0) {
+      s += arc(rx, ry, 0, e, 64, 'aim');
+      const [tx, ty] = pt(rx, ry, e + 3, 76);
+      s += text(tx + 4, ty, '조준오차', 'red-t', 'start');
+    }
+    if (aa > 0) {
+      s += arc(bx, by, e, e + Math.min(aa, 179.5), 34, 'aa');
+      const [tx, ty] = pt(bx, by, e + aa / 2, 50);
+      s += text(tx, ty, 'aa', 'blue-t big');
+    }
+    s += jet(rx, ry, 0, 'red') + jet(bx, by, bh, 'blue');
+    s += text(rx + 18, ry + 2, 'red', 'red-t', 'start');
+    const px500 = L / 3;
+    s += `<path class="scale" d="M16,${H - 14} h${n(px500)} M16,${H - 18} v8 M${n(16 + px500)},${H - 18} v8"/>`;
+    s += text(16 + px500 / 2, H - 26, '500 m', 'muted');
+    s += `<path class="north" d="M${W - 22},44 V22 M${W - 27},29 L${W - 22},22 L${W - 17},29"/>`;
+    s += text(W - 22, 54, 'N', 'muted');
+    return s + '</svg>';
+  }
+
+  const $ = id => document.getElementById(id);
+  const aimIn = $('ex-aim'), aaIn = $('ex-aa');
+  const presets = [...document.querySelectorAll('.presets button')];
+
+  function update() {
+    const e = +aimIn.value, aa = +aaIn.value;
+    const a = aimF(e), p = aspF(aa), r = a * p;
+    $('ex-aim-v').textContent = e + '°';
+    $('ex-aa-v').textContent = aa + '°';
+    $('ex-fig').innerHTML = explorerScene(e, aa);
+    $('t-aim').textContent = `1 − ${e}/30 = ${f2(a)}`;
+    $('t-asp').textContent = `0.15 + 0.85 × max(0, cos ${aa}°) = ${f2(p)}`;
+    $('t-new').textContent = `1.0 × ${f2(a)} × ${f2(p)} = ${f2(r)}/s`;
+    $('b-old').style.width = pct(OLD);
+    $('b-new').style.width = pct(r);
+    $('v-old').textContent = `${f2(OLD)}/s · ${tStr(OLD)}`;
+    $('v-new').textContent = `${f2(r)}/s · ${tStr(r)}`;
+    $('verdict').textContent = compare(r);
+    presets.forEach(b => b.setAttribute('aria-pressed',
+      String(+b.dataset.aim === e && +b.dataset.aa === aa)));
+  }
+
+  aimIn.addEventListener('input', update);
+  aaIn.addEventListener('input', update);
+  presets.forEach(b => b.addEventListener('click', () => {
+    aimIn.value = b.dataset.aim;
+    aaIn.value = b.dataset.aa;
+    update();
+  }));
+  update();
+
+  // --- fleeing: who is fleeing --------------------------------------------------
+  (function fleeFigure() {
+    const W = 360, H = 230, rx = 80, ry = 190, bx = 262, by = 78;
+    const los = Math.atan2(bx - rx, ry - by) / D2R;      // bearing red -> blue
+    const bh = los + 12;                                 // blue, running away
+    const [l1x, l1y] = pt(bx, by, bh - 90, 70), [l2x, l2y] = pt(bx, by, bh + 90, 70);
+    const [hx, hy] = pt(bx, by, bh, 52), [nx, ny] = pt(rx, ry, los, 52);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="red가 3 km 넘게 떨어진 blue를 쫓고, blue는 red를 등지고 달아나는 평면도">`;
+    s += `<rect width="${W}" height="${H}" fill="url(#grid)"/>`;
+    s += line(l1x, l1y, l2x, l2y, 'los-ext');
+    s += line(rx, ry, bx, by, 'los');
+    s += line(bx, by, hx, hy, 'head') + line(rx, ry, nx, ny, 'bore red');
+    s += jet(rx, ry, los, 'red') + jet(bx, by, bh, 'blue');
+    s += text(l1x - 6, l1y + 4, 'blue의 3-9 선', 'muted', 'end');
+    s += text(162, 119, '3 km 넘게 · 멀어지는 중', '', 'end');
+    s += text(bx + 16, by + 30, 'blue: 도망 중', 'blue-t big', 'start');
+    s += text(rx + 18, ry + 10, 'red: blue를 향함', 'red-t', 'start');
+    document.getElementById('flee-fig').innerHTML = s + '</svg>';
+  })();
+
+  // --- fleeing: the clock ---------------------------------------------------------
+  (function clockFigure() {
+    const W = 540, H = 260, L = 44, R = 18, T = 18, B = 74, tMax = 70, vMax = 35;
+    const X = t => L + (W - L - R) * t / tMax, Y = v => H - B - (H - T - B) * v / vMax;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="도망 시간이 쌓이고, 짧은 끊김은 이어지고, 긴 끊김에서 0으로 돌아가고, 30초를 채우는 그래프">`;
+    for (const v of [0, 10, 20, 30]) {
+      s += line(L, Y(v), W - R, Y(v), v ? 'gl' : 'axis');
+      s += text(L - 8, Y(v), v + (v === 30 ? ' s' : ''), 'muted', 'end');
+    }
+    for (let t = 0; t <= tMax; t += 10) {
+      s += line(X(t), Y(0), X(t), Y(0) + 4, 'axis');
+      s += text(X(t), Y(0) + 15, String(t), 'muted');
+    }
+    s += line(L, Y(30), W - R, Y(30), 'thr');
+    s += text(L + 4, Y(30) - 9, '30 s: 도망한 판', 'red-t', 'start');
+    const P = pts => pts.map(([t, v], i) => `${i ? 'L' : 'M'}${n(X(t))},${n(Y(v))}`).join(' ');
+    s += `<path class="clock" d="${P([[0, 0], [5, 0], [15, 10]])}"/>`;
+    s += `<path class="clock br" d="${P([[15, 10], [16.5, 11.5]])}"/>`;
+    s += `<path class="clock" d="${P([[16.5, 11.5], [28, 23]])}"/>`;
+    s += `<path class="clock br" d="${P([[28, 23], [30, 23]])}"/>`;
+    s += `<path class="clock" d="${P([[30, 23], [30, 0], [32, 0], [62, 30]])}"/>`;
+    s += `<circle class="dot" cx="${n(X(62))}" cy="${n(Y(30))}" r="4"/>`;
+    s += text(X(15.75), Y(11) - 16, '1.5초 끊김: 이어서', 'blue-t');
+    s += text(X(30) + 6, Y(23) - 4, '2초 넘게 끊김: 0부터', 'blue-t', 'start');
+    s += text(X(62) - 8, Y(30) - 24, '30초 채움', 'blue-t big', 'end');
+    // the strip: when the four conditions held
+    const sy = Y(0) + 28;
+    for (const [a, b] of [[5, 15], [16.5, 28], [32, 62]]) {
+      s += `<rect class="run" x="${n(X(a))}" y="${sy}" width="${n(X(b) - X(a))}" height="9" rx="2"/>`;
+    }
+    s += `<rect class="runb" x="${n(X(15))}" y="${sy}" width="${n(X(16.5) - X(15))}" height="9"/>`;
+    s += text(L - 8, sy + 5, '도망', 'muted', 'end');
+    s += text(X(35), sy + 26, '막대: blue가 네 조건을 모두 만족한 구간 · 가로축: 교전 시간 (s)', 'muted');
+    document.getElementById('clock-fig').innerHTML = s + '</svg>';
+  })();
+
+  // --- fleeing: a match of ten ----------------------------------------------------
+  (function tiles() {
+    const flown = ['red 승', 'blue 승', '무승부', 'red 승', 'blue 승',
+                   'blue 승', '무승부', 'blue 승', 'red 승', '무승부'];
+    const fled = new Set([2, 3, 5, 8]);
+    let k = 0;
+    document.getElementById('tiles').innerHTML = flown.map((res, i) => {
+      const num = i + 1;
+      if (!fled.has(num)) {
+        return `<div class="tile"><span class="num">${num}판</span><span class="flee none">도망 없음</span><span class="res">${res}</span></div>`;
+      }
+      k += 1;
+      const pen = k > 2;
+      const shown = pen && res !== 'red 승' ? `<s>${res}</s> → <b>red 승</b>` : res;
+      return `<div class="tile${pen ? ' pen' : ''}"><span class="num">${num}판</span>` +
+        `<span class="flee">blue 도망 ${k}회 · ${pen ? 'blue 패' : '봐줌'}</span>` +
+        `<span class="res">${shown}</span></div>`;
+    }).join('');
+  })();
+})();
+</script>
+</body>
+</html>

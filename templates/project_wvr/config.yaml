@@ -40,6 +40,19 @@ altitude_band_ft: 1000
 # train.py does not use this: training runs 120 s and ends in a `timeout`.
 time_limit_s: 120
 
+# --- fleeing (match.py only) ---------------------------------------------------
+# An aircraft is fleeing while the other is more than `range_m` away and the
+# gap is growing, the other is behind it, and the other is pointing at it.
+# A break of up to `grace_s` does not stop the clock; a longer one restarts
+# it.  Flee `time_s` on one clock and the engagement counts as fled.  In a
+# match a team's first `forgiven` fled engagements stand; every one after
+# that is its loss.  `time_s: 0` turns the rule off.  train.py does not use it.
+flee:
+  range_m: 3000
+  time_s: 30
+  grace_s: 2
+  forgiven: 2
+
 # --- fairness -----------------------------------------------------------------
 # true: the teams also trade starts -- training draws one per engagement, and
 # match.py flies every seed both ways: as configured, then swapped.  Each team
@@ -47,4 +60,4 @@ time_limit_s: 120
 swap_seats: true
 
 # match.py: seeds, each flown in every arrangement
-engagements: 10
+engagements: 5

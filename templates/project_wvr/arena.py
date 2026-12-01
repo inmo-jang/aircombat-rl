@@ -18,6 +18,7 @@ A team is either
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import pathlib
 import sys
@@ -26,9 +27,12 @@ import numpy as np
 import yaml
 
 from aircombat_gym.wvr import actions as A
+from aircombat_gym.wvr import engagement as E
 from aircombat_gym.wvr.baselines import BY_NAME, Bot, Evader
 from aircombat_gym.wvr.envs.base import (ARENA_R, MUTUAL_HEALTH_TOL, SIDES,
-                                         DuelEnv, Initial)
+                                         Combat, DuelEnv, Initial)
+
+import fleeing
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -69,6 +73,10 @@ def load_config(path=None) -> dict:
     cfg.setdefault("engagements", 20)
     cfg.setdefault("altitude_band_ft", 0)
     cfg.setdefault("time_limit_s", 120)
+    try:
+        cfg["flee"] = fleeing.config(cfg.get("flee"))
+    except ValueError as e:
+        raise SystemExit(f"{path}: {e}")
     cfg["_dir"] = path.parent
     return cfg
 
@@ -176,6 +184,32 @@ def initial(start: dict, rng) -> Initial:
     return Initial("arena", tuple(xy), tuple(psi), tuple(v), (ALT_FT, ALT_FT))
 
 
+def aim_aspect_rate(e, cone_deg: float) -> float:
+    """The match's gun: health/s by aim and aspect, range left out.
+
+    1.0 with the aim point dead centre and the target dead astern.  The aim
+    factor falls linearly to 0 at the cone's edge; the aspect factor is the
+    engine's, from 1 astern to `ASPECT_FLOOR` (0.15) on the beam and head-on.
+    """
+    if not e.in_wez:
+        return 0.0
+    aim = max(0.0, 1.0 - math.degrees(e.ata_lead) / cone_deg)
+    aspect = E.ASPECT_FLOOR + (1.0 - E.ASPECT_FLOOR) * max(0.0, math.cos(e.aa))
+    return E.DAMAGE_RATE * aim * aspect
+
+
+class AimAspectCombat(Combat):
+    """`Combat` with `aim_aspect_rate` as the damage.  Needs `flat_damage=None`."""
+
+    def observe(self) -> dict:
+        out = super().observe()
+        for s in SIDES:
+            rate = aim_aspect_rate(self._eng[s], self.wez_cone_deg)
+            self._eng[s] = dataclasses.replace(self._eng[s], damage_rate=rate)
+            out[s]["damage_rate"] = rate
+        return out
+
+
 class ArenaEnv(DuelEnv):
     """`project_04_fair`'s rules, with the starts and the opponent from config.
 
@@ -203,10 +237,19 @@ class ArenaEnv(DuelEnv):
     reported as `kill` or `died`, with `info["decided_on"] = "health"`.
     Within `MUTUAL_HEALTH_TOL` of each other, less than one tick of the gun,
     it stays a `timeout`.
+
+    Also for a match only.  `aim_aspect_damage` replaces training's flat
+    0.33/s with `aim_aspect_rate`.  `flee` -- a `fleeing.config` dict --
+    measures fleeing (see `fleeing.py`): `flee_run`, `flee_gap` and
+    `flee_longest` per side while flying, and on the last step
+    `info["flee_s"]`, the longest run per side, and `info["fled"]` --
+    `None`, `"red"`, `"blue"` or `"both"`.  What a fled engagement costs is
+    decided over the match, by `fleeing.judge`.
     """
 
     def __init__(self, start: dict, opponent: Team, *, swap_seats=False,
                  altitude_band_ft=0.0, time_limit_s=None, decide_on_health=False,
+                 aim_aspect_damage=False, flee=None,
                  action_mode="discrete", seed=None, seat=None):
         self.start, self.opponent, self.swap_seats = start, opponent, swap_seats
         self.altitude_band_ft = float(altitude_band_ft or 0.0)
@@ -214,9 +257,41 @@ class ArenaEnv(DuelEnv):
         if time_limit_s:
             # before the base class builds `Combat`, which takes its clock from here
             self.t_max = float(time_limit_s)
+        if aim_aspect_damage:
+            self.flat_damage = None     # likewise: `Combat` reads it from here
+        self.flee = flee if flee and flee["time_s"] > 0 else None
         self.swapped, self._dq, self._on_health = False, None, False
         self._seat_rng = np.random.default_rng(seed)
         super().__init__(action_mode=action_mode, seed=seed, seat=seat)
+        if aim_aspect_damage:
+            # The base class builds `Combat` itself, two JSBSim aircraft and
+            # all; building a second one just to swap the gun would load them
+            # twice.  The subclass only overrides `observe`.
+            self._combat.__class__ = AimAspectCombat
+        self._flee_zero()
+
+    def _flee_zero(self) -> None:
+        self.flee_run = dict.fromkeys(SIDES, 0.0)      # the clock running now
+        self.flee_gap = dict.fromkeys(SIDES, 0.0)      # how long it has been broken
+        self.flee_longest = dict.fromkeys(SIDES, 0.0)
+        self.fleeing = dict.fromkeys(SIDES, False)
+        self._flee_t = 0.0
+
+    def _flee_step(self) -> None:
+        t, s, f = self._combat.t, self._last, self.flee
+        dt, self._flee_t = t - self._flee_t, t
+        for me, other in (("red", "blue"), ("blue", "red")):
+            on = (s[me]["range"] > f["range_m"] and s[me]["range_rate"] > 0.0
+                  and s[me]["ata"] > math.pi / 2 and s[other]["ata"] < math.pi / 2)
+            self.fleeing[me] = on
+            if on:                       # a short break is bridged, and counted
+                self.flee_run[me] += self.flee_gap[me] + dt
+                self.flee_gap[me] = 0.0
+                self.flee_longest[me] = max(self.flee_longest[me], self.flee_run[me])
+            elif self.flee_run[me] > 0.0:
+                self.flee_gap[me] += dt
+                if self.flee_gap[me] > f["grace_s"]:        # a real break
+                    self.flee_run[me] = self.flee_gap[me] = 0.0
 
     def verdict(self, c):
         ended, won, reason = super().verdict(c)
@@ -248,6 +323,12 @@ class ArenaEnv(DuelEnv):
             info["disqualified"] = self._dq
         if self._on_health:
             info["decided_on"] = "health"
+        if self.flee:
+            self._flee_step()
+            if terminated or truncated:
+                fled = [s for s in SIDES if self.flee_longest[s] >= self.flee["time_s"]]
+                info["flee_s"] = {s: round(self.flee_longest[s], 2) for s in SIDES}
+                info["fled"] = ("both" if len(fled) == 2 else fled[0] if fled else None)
         return obs, reward, terminated, truncated, info
 
     def sample(self, rng):
@@ -271,4 +352,5 @@ class ArenaEnv(DuelEnv):
             if seat not in SIDES:
                 raise ValueError(f"seat {seat!r} not in {SIDES}")
             self.seat = seat
+        self._flee_zero()
         return super().reset(seed=seed, options=options)

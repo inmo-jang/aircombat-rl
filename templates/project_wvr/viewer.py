@@ -223,8 +223,9 @@ def _altitude(sc, rect, font, profile, col, t_max, band):
         sc.blit(font.render(label, True, WARN if out else col), (x0 + 4, y0 + 3))
 
 
-def _panel(readout, team, name, note, start, snap, weapon, width, text_w):
-    """One team's instruments.  The same lines for both."""
+def _panel(readout, team, name, note, start, snap, weapon, width, text_w, flee=None):
+    """One team's instruments.  The same lines for both.  `flee`: the env, if
+    it measures fleeing."""
     col = TEAM[team]["body"]
     hp = snap["own_health"]
     lock = min(1.0, snap["track_time"] / weapon.lock_s)
@@ -245,7 +246,17 @@ def _panel(readout, team, name, note, start, snap, weapon, width, text_w):
         text(f"speed      {snap['own_speed']:5.0f} kt", FG),
         text(f"under fire {'YES' if snap['opp_in_wez'] else 'no'}",
              BAD if snap["opp_in_wez"] else DIM),
-    ])
+    ] + ([_flee_line(flee, team)] if flee else []))
+
+
+def _flee_line(env, team):
+    """The fleeing clock: running, bridging a break, or already a fled engagement."""
+    limit = env.flee["time_s"]
+    if env.flee_longest[team] >= limit:
+        return text(f"fled       YES  {env.flee_longest[team]:.0f} s", BAD)
+    if env.fleeing[team] or env.flee_gap[team] > 0:
+        return text(f"fleeing    {env.flee_run[team]:4.1f} / {limit:.0f} s", WARN)
+    return text("fleeing    no", DIM)
 
 
 def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
@@ -254,7 +265,9 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
     `env` is an `ArenaEnv` with `blue` as its opponent; `red` flies its red
     seat throughout, so each team keeps its colour while the starts swap.
     `plan` yields `(seed, swapped)`.  `on_result(seed, swapped, info)` is called
-    for every engagement that runs to the end.
+    for every engagement that runs to the end; if it returns
+    `{"outcome": ..., "note": ...}` -- the outcome after the fleeing rule --
+    that is what the screen shows and scores.
     """
     duel = env._combat
     weapon = Weapon.from_env(env)
@@ -286,14 +299,16 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
     scale, wall = 12.0, 0.0
     k, seed, swapped, obs, outcome, ended_at = 0, None, False, None, None, 0.0
     dq = None                          # who left the altitude band, if anyone
+    flee_note = None                   # who fled, and what it cost
     band = getattr(env, "altitude_band_ft", 0.0)
+    flee = env if getattr(env, "flee", None) else None
     ghost = {"red": 1.0, "blue": 1.0}  # the life bars' recent health
     last_hp = {"red": 1.0, "blue": 1.0}
     wait = {"red": 0, "blue": 0}       # frames the pale stretch still waits
     plan = iter(plan)
 
     def start_next() -> bool:
-        nonlocal k, seed, swapped, obs, outcome, dq
+        nonlocal k, seed, swapped, obs, outcome, dq, flee_note
         for d in (ghost, last_hp):
             d.update(red=1.0, blue=1.0)
         wait.update(red=0, blue=0)
@@ -307,7 +322,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
             tracks[team].trail.clear(); tracks[team].profile.clear()
             tracks[team].dead = False
             tracks[team].state = duel.ac[team].state
-        outcome, dq = None, None
+        outcome, dq, flee_note = None, None, None
         render.emit_event(sinks, f"engagement {k}: seed {seed}, "
                                  f"{'swapped' if swapped else 'as configured'}")
         return True
@@ -353,13 +368,15 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
             if term or trunc:
                 outcome, ended_at = info["outcome"], time.perf_counter()
                 dq = info.get("disqualified")
+                judged = on_result(seed, swapped, info) if on_result else None
+                if judged:
+                    outcome, flee_note = judged["outcome"], judged.get("note") or None
                 score[RESULT.get(outcome, outcome)] += 1
                 winner = RESULT.get(outcome)
                 note = f" ({_left(dq, names)})" if dq else ""
+                note += f" ({flee_note})" if flee_note else ""
                 render.emit_event(sinks, (f"{names[winner]} wins" if winner
                                           else outcome.upper()) + note)
-                if on_result:
-                    on_result(seed, swapped, info)
 
         hold = HOLD_S if 0 < speed <= 1 else max(0.5, HOLD_S / (speed or 4.0))
         if (not done and outcome is not None and not paused
@@ -376,7 +393,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         for team in ("red", "blue"):
             start = (("blue" if team == "red" else "red") if swapped else team)
             _panel(side[team], team, names[team], notes[team], f"start.{start}",
-                   snaps[team], weapon, bar_w, text_w)
+                   snaps[team], weapon, bar_w, text_w, flee)
             _altitude(sc, chart[team], fs, tracks[team].profile,
                       TEAM[team]["body"], env.t_max, band)
 
@@ -395,9 +412,11 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         info_line = (f"engagement {k}   seed {seed}   "
                      f"{'starts swapped' if swapped else 'starts as configured'}")
         sc.blit(fs.render(info_line, True, DIM), (18, 48))
-        if dq:
-            sc.blit(fs.render(f"   {_left(dq, names)}", True, WARN),
-                    (18 + fs.size(info_line)[0], 48))
+        x = 18 + fs.size(info_line)[0]
+        for warning in (_left(dq, names) if dq else None, flee_note):
+            if warning:
+                sc.blit(fs.render(f"   {warning}", True, WARN), (x, 48))
+                x += fs.size(f"   {warning}")[0]
         img = f_speed.render(f"x{speed:g}" if speed else "x max", True,
                              WARN if paused else FG)
         sc.blit(img, (W - img.get_width() - 18, 8))
