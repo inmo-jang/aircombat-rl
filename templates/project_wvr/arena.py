@@ -51,24 +51,40 @@ SCRIPTED = tuple(sorted(BY_NAME))
 # config
 # =============================================================================
 
+def _check_start(path, where: str, start: dict) -> None:
+    for side in SIDES:
+        s = start.get(side)
+        if not s:
+            raise SystemExit(f"{path}: missing `{where}.{side}`")
+        for k in ("x", "y", "heading", "speed_kt"):
+            if k not in s:
+                raise SystemExit(f"{path}: missing `{where}.{side}.{k}`")
+        if math.hypot(s["x"], s["y"]) >= ARENA_R:
+            raise SystemExit(f"{path}: {where}.{side} is outside the "
+                             f"{ARENA_R / 1000:.0f} km arena")
+
+
 def load_config(path=None) -> dict:
-    """`config.yaml` -> dict, with team entries resolved to folders or names."""
+    """`config.yaml` -> dict, with team entries resolved to folders or names.
+
+    Each of `scenarios` comes back with `name`, `swap` and a full `randomize`:
+    its own keys over `start.randomize`.
+    """
     path = pathlib.Path(path) if path else HERE / "config.yaml"
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     for key in ("red", "blue", "start"):
         if key not in cfg:
             raise SystemExit(f"{path}: missing `{key}`")
-    for side in SIDES:
-        start = cfg["start"].get(side)
-        if not start:
-            raise SystemExit(f"{path}: missing `start.{side}`")
-        for k in ("x", "y", "heading", "speed_kt"):
-            if k not in start:
-                raise SystemExit(f"{path}: missing `start.{side}.{k}`")
-        if math.hypot(start["x"], start["y"]) >= ARENA_R:
-            raise SystemExit(f"{path}: start.{side} is outside the "
-                             f"{ARENA_R / 1000:.0f} km arena")
+    _check_start(path, "start", cfg["start"])
+    base = cfg["start"].get("randomize") or {}
+    cfg["scenarios"] = cfg.get("scenarios") or []
+    for i, sc in enumerate(cfg["scenarios"]):
+        _check_start(path, f"scenarios[{i}]", sc)
+        sc["name"] = str(sc.get("name") or f"scenario {i + 1}")
+        sc["swap"] = bool(sc.get("swap", False))
+        sc["randomize"] = dict(base, **(sc.get("randomize") or {}))
+    cfg.setdefault("repeats", 1)
     cfg.setdefault("swap_seats", True)
     cfg.setdefault("engagements", 20)
     cfg.setdefault("altitude_band_ft", 0)
@@ -244,7 +260,11 @@ class ArenaEnv(DuelEnv):
     `flee_longest` per side while flying, and on the last step
     `info["flee_s"]`, the longest run per side, and `info["fled"]` --
     `None`, `"red"`, `"blue"` or `"both"`.  What a fled engagement costs is
-    decided over the match, by `fleeing.judge`.
+    decided over the match, by `fleeing.judge`.  Tell the env how many
+    engagements of this match each side has fled so far --
+    `reset(options={"fled_before": {"red": 1, "blue": 0}})` -- and a side
+    past `forgiven` that fills the clock again loses on the spot, with
+    `info["decided_on"] = "flee"`; without it the engagement flies on.
     """
 
     def __init__(self, start: dict, opponent: Team, *, swap_seats=False,
@@ -260,7 +280,8 @@ class ArenaEnv(DuelEnv):
         if aim_aspect_damage:
             self.flat_damage = None     # likewise: `Combat` reads it from here
         self.flee = flee if flee and flee["time_s"] > 0 else None
-        self.swapped, self._dq, self._on_health = False, None, False
+        self.swapped, self._dq, self._on_health, self._fled_out = False, None, False, None
+        self._fled_before: dict = {}
         self._seat_rng = np.random.default_rng(seed)
         super().__init__(action_mode=action_mode, seed=seed, seat=seat)
         if aim_aspect_damage:
@@ -295,7 +316,21 @@ class ArenaEnv(DuelEnv):
 
     def verdict(self, c):
         ended, won, reason = super().verdict(c)
-        self._dq, self._on_health = None, False
+        self._dq, self._on_health, self._fled_out = None, False, None
+        if self.flee:
+            # Here rather than in `step`: `_last` is already this step's
+            # snapshot, and a fleeing loss has to end the step it happens on.
+            self._flee_step()
+            if not ended:
+                gone = [s for s in SIDES
+                        if self._fled_before.get(s, 0) >= self.flee["forgiven"]
+                        and self.flee_longest[s] >= self.flee["time_s"]]
+                if gone:
+                    self._fled_out = "both" if len(gone) == 2 else gone[0]
+                    if len(gone) == 2:
+                        return True, False, "timeout"
+                    mine = gone[0] == self.seat
+                    return True, not mine, ("died" if mine else "kill")
         if reason == "timeout" and self.decide_on_health:
             lead = c.health[self.seat] - c.health[self.foe_seat]
             if abs(lead) > MUTUAL_HEALTH_TOL:
@@ -323,8 +358,9 @@ class ArenaEnv(DuelEnv):
             info["disqualified"] = self._dq
         if self._on_health:
             info["decided_on"] = "health"
+        if self._fled_out:
+            info["decided_on"] = "flee"
         if self.flee:
-            self._flee_step()
             if terminated or truncated:
                 fled = [s for s in SIDES if self.flee_longest[s] >= self.flee["time_s"]]
                 info["flee_s"] = {s: round(self.flee_longest[s], 2) for s in SIDES}
@@ -341,7 +377,12 @@ class ArenaEnv(DuelEnv):
     def reset(self, *, seed=None, options=None):
         # The seed fixes the start.  The flight that follows can still differ
         # with what this env flew before: a reset does not clear every state.
+        # `options["start"]`: fly from these starts from now on -- a match's
+        # scenarios, one engagement at a time.
         self.last_seed = seed
+        if (options or {}).get("start") is not None:
+            self.start = options["start"]
+        self._fled_before = dict((options or {}).get("fled_before") or {})
         self.swapped = bool((options or {}).get("swapped", False))
         seat = (options or {}).get("seat")
         if seat is None and self.swap_seats:

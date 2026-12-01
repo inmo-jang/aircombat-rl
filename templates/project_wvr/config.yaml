@@ -13,12 +13,15 @@
 red:  players/policy_01_share
 blue: players/policy_02_share
 
-# --- where they start -----------------------------------------------------------
+# --- where they start (train.py) ------------------------------------------------
 # Arena centre is (0, 0).  x east, y north [m].  heading: 0 north, clockwise
 # [deg].  Altitude is fixed at 20,000 ft.  The arena is 50 km in radius.
 #
 # Keep the two on the same y.  Positions are projected onto the globe, so a
 # north/south pair is not a mirror image and one side starts with an edge.
+#
+# train.py starts every engagement here.  match.py flies `scenarios` below;
+# their jitter is this `randomize` unless a scenario sets its own.
 start:
   red:  {x: -5000, y: 0, heading: 0,   speed_kt: 450}
   blue: {x:  5000, y: 0, heading: 180, speed_kt: 450}
@@ -26,6 +29,29 @@ start:
     position_m: 0       # each of x and y moved by up to this much
     heading_deg: 10     # each heading turned by up to this much
     speed_frac: 0.10    # both speeds scaled by one factor, within +-this
+
+# --- a match: five engagements (match.py only) ----------------------------------
+# Flown in this order, each scenario on its own seed.  `swap: true` flies it
+# twice: as written, then with the two starts traded.  Each team keeps its
+# colour; only where it starts changes.  All 5 are flown; more wins takes the
+# match and equal wins is a draw.
+scenarios:
+  - name: abeam         # side by side, 10 km apart, flying opposite ways
+    red:  {x: -5000, y: 0, heading: 0,   speed_kt: 450}
+    blue: {x:  5000, y: 0, heading: 180, speed_kt: 450}
+    swap: true
+  - name: chase         # red 2 km behind blue, both heading east
+    red:  {x: -1000, y: 0, heading: 90, speed_kt: 450}
+    blue: {x:  1000, y: 0, heading: 90, speed_kt: 450}
+    swap: true
+  - name: head-on       # nose to nose, exactly
+    red:  {x: -5000, y: 0, heading: 90,  speed_kt: 450}
+    blue: {x:  5000, y: 0, heading: 270, speed_kt: 450}
+    swap: false
+    randomize: {position_m: 0, heading_deg: 0, speed_frac: 0}
+
+# match.py: how many times the scenarios are flown, each time on new seeds
+repeats: 1
 
 # --- altitude -----------------------------------------------------------------
 # Both start at 20,000 ft and the autopilot holds it, but hard, fast turns can
@@ -45,19 +71,16 @@ time_limit_s: 120
 # gap is growing, the other is behind it, and the other is pointing at it.
 # A break of up to `grace_s` does not stop the clock; a longer one restarts
 # it.  Flee `time_s` on one clock and the engagement counts as fled.  In a
-# match a team's first `forgiven` fled engagements stand; every one after
-# that is its loss.  `time_s: 0` turns the rule off.  train.py does not use it.
+# match a team's first `forgiven` fled engagements stand and fly on to the
+# end; after that, the moment it fills the clock again it has lost.
+# `time_s: 0` turns the rule off.  train.py does not use it.
 flee:
   range_m: 3000
   time_s: 30
   grace_s: 2
-  forgiven: 2
+  forgiven: 1
 
-# --- fairness -----------------------------------------------------------------
-# true: the teams also trade starts -- training draws one per engagement, and
-# match.py flies every seed both ways: as configured, then swapped.  Each team
-# keeps its colour; only where it starts changes.
+# --- fairness (train.py) --------------------------------------------------------
+# true: training draws which of the two `start`s the trainee takes, per
+# engagement.  (match.py uses it only when there are no `scenarios`.)
 swap_seats: true
-
-# match.py: seeds, each flown in every arrangement
-engagements: 5

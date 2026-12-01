@@ -118,6 +118,7 @@ def _plan(sc, rect, font, tracks, snaps, weapon, scale):
 def _scoreboard(sc, rect, fonts, names, score):
     """The score, big, at the bottom centre of the plan view."""
     f_team, f_num, f_small = fonts
+    f_team = _names_font(f_team, 30, True, names["red"], names["blue"])
     x0, y0, w, h = rect
     name_w = max(80, int(w * 0.3))
     parts = [f_team.render(_fit(f_team, names["red"], name_w), True, TEAM["red"]["body"]),
@@ -180,6 +181,20 @@ def _left(dq: str, names: dict) -> str:
     return f"{who} left the altitude band"
 
 
+_NAME_FONTS: dict = {}
+
+
+def _names_font(font, size: int, bold: bool, *texts):
+    """`font`, unless one of `texts` is not ASCII -- a Korean nickname, say --
+    and then the same size in a font that has those letters."""
+    if all(t.isascii() for t in texts):
+        return font
+    if (size, bold) not in _NAME_FONTS:
+        _NAME_FONTS[size, bold] = pygame.font.SysFont(
+            "malgungothic,applegothic,nanumgothic,notosanscjkkr,consolas", size, bold=bold)
+    return _NAME_FONTS[size, bold]
+
+
 def _fit(font, s: str, width: int) -> str:
     """`s`, cut to `width` pixels."""
     if font.size(s)[0] <= width:
@@ -230,8 +245,13 @@ def _panel(readout, team, name, note, start, snap, weapon, width, text_w, flee=N
     hp = snap["own_health"]
     lock = min(1.0, snap["track_time"] / weapon.lock_s)
     aim = math.degrees(snap["ata_lead"])
+    nf = _names_font(readout.f_big, 22, True, name)
+    shown = _fit(nf, name, text_w)
+    title = (text(shown, col, big=True) if nf is readout.f_big else
+             ("custom", (lambda s, x, y, w: s.blit(nf.render(shown, True, col), (x, y)), 30),
+              None, False, False))
     readout.draw([
-        text(_fit(readout.f_big, name, text_w), col, big=True),
+        title,
         text(_fit(readout.fs, note, text_w), DIM, small=True),
         text(f"from {start}", DIM, small=True),
         gap(14),
@@ -259,19 +279,26 @@ def _flee_line(env, team):
     return text("fleeing    no", DIM)
 
 
-def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
+def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
+          caption=None, close_when_done=False):
     """Fly the engagements `plan` yields until it runs out or the window closes.
+
+    `caption` is shown in the window title and the header -- a league puts the
+    group and the match there.  `close_when_done` closes the window once the
+    last result has been on screen, instead of waiting for ESC.  Returns True
+    if `plan` ran out, False if the window was closed first.
 
     `env` is an `ArenaEnv` with `blue` as its opponent; `red` flies its red
     seat throughout, so each team keeps its colour while the starts swap.
-    `plan` yields `(seed, swapped)`.  `on_result(seed, swapped, info)` is called
+    `plan` yields `match.Planned`.  `on_result(planned, info)` is called
     for every engagement that runs to the end; if it returns
     `{"outcome": ..., "note": ...}` -- the outcome after the fleeing rule --
     that is what the screen shows and scores.
     """
     duel = env._combat
     weapon = Weapon.from_env(env)
-    sc, fonts, clock = render.open_window(f"project_wvr  -  {red.name} vs {blue.name}")
+    sc, fonts, clock = render.open_window(
+        f"project_wvr  -  {caption + '  -  ' if caption else ''}{red.name} vs {blue.name}")
     f_big, f, fs = fonts
     f_speed = pygame.font.SysFont("consolas,menlo,monospace", 40, bold=True)
     W, H = sc.get_size()
@@ -297,7 +324,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
     speed = float(speed)
     paused, running, done = False, True, False
     scale, wall = 12.0, 0.0
-    k, seed, swapped, obs, outcome, ended_at = 0, None, False, None, None, 0.0
+    k, item, seed, swapped, obs, outcome, ended_at = 0, None, None, False, None, None, 0.0
     dq = None                          # who left the altitude band, if anyone
     flee_note = None                   # who fled, and what it cost
     band = getattr(env, "altitude_band_ft", 0.0)
@@ -308,23 +335,24 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
     plan = iter(plan)
 
     def start_next() -> bool:
-        nonlocal k, seed, swapped, obs, outcome, dq, flee_note
+        nonlocal k, item, seed, swapped, obs, outcome, dq, flee_note
         for d in (ghost, last_hp):
             d.update(red=1.0, blue=1.0)
         wait.update(red=0, blue=0)
         try:
-            seed, swapped = next(plan)
+            item = next(plan)
         except StopIteration:
             return False
+        seed, swapped = item.seed, item.swapped
         k += 1
-        obs, _ = env.reset(seed=seed, options={"swapped": swapped})
+        obs, _ = env.reset(seed=seed, options={"swapped": swapped, "start": item.start,
+                                               "fled_before": item.fled_before})
         for team in ("red", "blue"):
             tracks[team].trail.clear(); tracks[team].profile.clear()
             tracks[team].dead = False
             tracks[team].state = duel.ac[team].state
         outcome, dq, flee_note = None, None, None
-        render.emit_event(sinks, f"engagement {k}: seed {seed}, "
-                                 f"{'swapped' if swapped else 'as configured'}")
+        render.emit_event(sinks, f"engagement {k}: {item.label}, seed {seed}")
         return True
 
     done = not start_next()
@@ -337,7 +365,8 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
                     running = False
                 elif e.key == pygame.K_SPACE:
                     paused = not paused
-                elif e.key == pygame.K_BACKSPACE and not done:
+                elif e.key == pygame.K_BACKSPACE and not done and not close_when_done:
+                    # not in a league: a skipped engagement would leave a hole
                     done = not start_next()
                 elif e.key == pygame.K_TAB:
                     speed = (next((s for s in SPEEDS if s > speed), 0.0)
@@ -368,7 +397,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
             if term or trunc:
                 outcome, ended_at = info["outcome"], time.perf_counter()
                 dq = info.get("disqualified")
-                judged = on_result(seed, swapped, info) if on_result else None
+                judged = on_result(item, info) if on_result else None
                 if judged:
                     outcome, flee_note = judged["outcome"], judged.get("note") or None
                 score[RESULT.get(outcome, outcome)] += 1
@@ -382,6 +411,9 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         if (not done and outcome is not None and not paused
                 and time.perf_counter() - ended_at > hold):
             done = not start_next()
+        if (done and close_when_done and not paused
+                and time.perf_counter() - ended_at > hold + 1.0):
+            running = False
 
         render.poll_sinks(sinks)
         snaps = env._last
@@ -392,7 +424,8 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         _plan(sc, map_rect, fs, tracks, snaps, weapon, scale)
         for team in ("red", "blue"):
             start = (("blue" if team == "red" else "red") if swapped else team)
-            _panel(side[team], team, names[team], notes[team], f"start.{start}",
+            where = f"{item.scenario}.{start}" if item and item.scenario else f"start.{start}"
+            _panel(side[team], team, names[team], notes[team], where,
                    snaps[team], weapon, bar_w, text_w, flee)
             _altitude(sc, chart[team], fs, tracks[team].profile,
                       TEAM[team]["body"], env.t_max, band)
@@ -401,22 +434,23 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         pygame.draw.rect(sc, PANEL, (0, 0, W, head_h))
         winner = RESULT.get(outcome)
         if done:
-            title, col = "done -- ESC to close", GOOD
+            title, col = ("match over" if close_when_done else "done -- ESC to close"), GOOD
         elif winner:
             title, col = f"{names[winner]} wins", TEAM[winner]["body"]
         elif outcome:
             title, col = outcome.upper(), WARN
         else:
             title, col = f"t {snaps['red']['t']:5.1f} s", FG
-        sc.blit(f_big.render(title, True, col), (18, 10))
-        info_line = (f"engagement {k}   seed {seed}   "
-                     f"{'starts swapped' if swapped else 'starts as configured'}")
+        sc.blit(_names_font(f_big, 22, True, title).render(title, True, col), (18, 10))
+        info_line = ((f"{caption}   " if caption else "")
+                     + f"engagement {k}   {item.label if item else ''}   seed {seed}")
         sc.blit(fs.render(info_line, True, DIM), (18, 48))
         x = 18 + fs.size(info_line)[0]
         for warning in (_left(dq, names) if dq else None, flee_note):
             if warning:
-                sc.blit(fs.render(f"   {warning}", True, WARN), (x, 48))
-                x += fs.size(f"   {warning}")[0]
+                wf = _names_font(fs, 13, False, warning)
+                sc.blit(wf.render(f"   {warning}", True, WARN), (x, 48))
+                x += wf.size(f"   {warning}")[0]
         img = f_speed.render(f"x{speed:g}" if speed else "x max", True,
                              WARN if paused else FG)
         sc.blit(img, (W - img.get_width() - 18, 8))
@@ -450,3 +484,4 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None):
         clock.tick(20.0 * speed if speed else 0)
 
     pygame.quit()
+    return done

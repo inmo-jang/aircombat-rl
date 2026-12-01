@@ -13,15 +13,15 @@ In a match, counted in flying order, a team's first `forgiven` fled
 engagements stand.  From the next one on, an engagement it fled is its loss.
 Both teams penalised in the same engagement: a draw.
 
-Match only -- `train.py` does not use it.  No simulator here: `league.py`
-scores from this module without importing one.
+Match only -- `train.py` does not use it.  No simulator here, so results can
+be scored from this module without flying anything.
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
 
-DEFAULT = {"range_m": 3000.0, "time_s": 30.0, "grace_s": 2.0, "forgiven": 2}
+DEFAULT = {"range_m": 3000.0, "time_s": 30.0, "grace_s": 2.0, "forgiven": 1}
 SIDES = ("red", "blue")
 
 

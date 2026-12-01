@@ -169,7 +169,13 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .run { fill: var(--blue); fill-opacity: 0.8; }
 .runb { fill: var(--blue); fill-opacity: 0.28; }
 .dot { fill: var(--blue); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+.starts .card .body { gap: 6px; padding: 12px 14px 14px; }
+.path { fill: none; stroke-width: 1.6; stroke-dasharray: 4 4; }
+.path.red { stroke: var(--red); }
+.path.blue { stroke: var(--blue); }
+.dim { fill: none; stroke: var(--muted); stroke-width: 1; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; font-size: 12.5px; min-width: 0; align-content: start; }
 .tile .num { font-family: var(--mono); color: var(--muted); font-size: 11.5px; }
 .tile .flee { font-weight: 600; color: var(--blue); }
@@ -199,11 +205,26 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   <header>
     <p class="eyebrow">project_wvr · 1대1 시합</p>
     <h1>시합 교전 규칙</h1>
-    <p class="lede">시합에 두 가지 규칙이 바뀝니다. 기총 피해는 얼마나 정확히 조준했는지와 상대의 어느 쪽에서 쐈는지에 따라 달라지고, 일방적으로 도망가는 판은 한 대진에서 두 번까지만 봐줍니다.</p>
+    <p class="lede">한 대진은 출발 상황이 다른 5판이고, 5판을 모두 치러 이긴 판이 많은 쪽이 이깁니다. 기총 피해는 얼마나 정확히 조준했는지와 상대의 어느 쪽에서 쐈는지에 따라 달라지고, 일방적으로 도망가는 판은 한 대진에서 한 번만 봐줍니다.</p>
   </header>
 
+  <section aria-labelledby="h-starts">
+    <p class="part">1 · 한 대진</p>
+    <h2 id="h-starts">다섯 판, 세 가지 출발</h2>
+    <p class="sub">나란히 2판과 추격 2판은 두 번째 판에서 red와 blue의 자리를 바꿔 공평하게 하고, 정면은 1판입니다. 1–4판은 출발 방향(±10°)과 속도(±10%)가 조금씩 흔들리고, 5판은 흔들림 없이 정확히 마주 봅니다. 흔들림은 모든 대진이 똑같습니다.</p>
+    <div class="starts" id="starts"></div>
+
+    <h3 class="subhead">대진 결과와 승점</h3>
+    <ul class="conds">
+      <li>승패가 일찍 정해져도 <b>5판을 모두 진행</b>합니다. 모든 대진이 같은 5가지 출발을 다 치릅니다.</li>
+      <li><b>이긴 판이 많은 쪽</b>이 대진 승리이고, 같으면 대진 무승부입니다(예: 2승 2패 1무).</li>
+      <li>대진 승 <b>2점</b>, 무승부 <b>1점</b>, 패 <b>0점</b>입니다.</li>
+      <li>조 안에서 승점이 같으면 <b>판 승수 차이</b>(이긴 판 − 진 판)로 순위를 정합니다.</li>
+    </ul>
+  </section>
+
   <section aria-labelledby="h-rules">
-    <p class="part">1 · 기총 피해</p>
+    <p class="part">2 · 기총 피해</p>
     <h2 id="h-rules">기존과 신규</h2>
     <div class="rules">
       <div class="rule">
@@ -296,7 +317,7 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   </section>
 
   <section aria-labelledby="h-flee">
-    <p class="part">2 · 도망 판정</p>
+    <p class="part">3 · 도망 판정</p>
     <h2 id="h-flee">언제 도망으로 보나</h2>
     <div class="split">
       <figure class="diagram" id="flee-fig"></figure>
@@ -315,10 +336,10 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
     <p class="sub">도망이 끊겨도 2초 이내에 다시 도망하면 하나로 이어서 셉니다. 끊긴 시간도 포함합니다. 2초 넘게 끊기면 0으로 돌아갑니다. 한 번에 이어서 <b>30초</b>를 채우면 그 판은 <b>도망한 판</b>입니다.</p>
     <figure class="diagram scroll" id="clock-fig"></figure>
 
-    <h3 class="subhead">한 대진에서 두 번까지</h3>
-    <p class="sub">한 대진(10판)에서 판 순서대로 셉니다. 처음 두 번은 결과를 그대로 둡니다. 세 번째부터 도망한 판은 결과와 상관없이 <b>도망한 쪽의 패</b>입니다. 같은 판에서 두 팀 모두 세 번째 이상이면 무승부입니다.</p>
+    <h3 class="subhead">한 대진에서 한 번까지</h3>
+    <p class="sub">한 대진(5판)에서 판 순서대로 셉니다. 처음 한 번은 봐주고, 그 판은 끝까지 진행해 결과를 그대로 둡니다. 두 번째부터는 30초를 채우는 <b>그 순간 판이 끝나고 도망한 쪽의 패</b>입니다. 같은 판에서 두 팀 모두 두 번째 이상이면 무승부입니다.</p>
     <div class="tiles" id="tiles"></div>
-    <p class="legend">예시: blue가 2, 3, 5, 8번째 판에서 도망한 경우. 5번째와 8번째 판은 blue가 체력에서 앞섰어도 blue의 패가 됩니다.</p>
+    <p class="legend">예시: blue가 2판과 4판에서 도망한 경우. 2판은 봐주고 끝까지 진행합니다. 4판은 blue가 30초를 채우는 순간 끝나고 blue의 패입니다. 5판까지 모두 치러 red가 3승 2패로 대진 승리입니다.</p>
   </section>
 
   <p class="foot">그림은 위에서 내려다본 평면도이고 위쪽이 북쪽입니다. 실제 계산은 고도 차이까지 포함한 3차원이며, 조준오차는 리드를 반영한 조준점을 기준으로 잽니다. 그림에서는 이해를 돕기 위해 조준점을 blue 위치에 그렸습니다.</p>
@@ -565,23 +586,67 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
     document.getElementById('clock-fig').innerHTML = s + '</svg>';
   })();
 
-  // --- fleeing: a match of ten ----------------------------------------------------
+  // --- fleeing: a match of five --------------------------------------------------
   (function tiles() {
-    const flown = ['red 승', 'blue 승', '무승부', 'red 승', 'blue 승',
-                   'blue 승', '무승부', 'blue 승', 'red 승', '무승부'];
-    const fled = new Set([2, 3, 5, 8]);
+    const names = ['나란히', '나란히 · 바꿈', '추격', '추격 · 바꿈', '정면'];
+    const flown = ['red 승', 'blue 승', 'red 승', null, 'blue 승'];   // null: ended by fleeing
+    const fled = new Set([2, 4]);
     let k = 0;
     document.getElementById('tiles').innerHTML = flown.map((res, i) => {
-      const num = i + 1;
+      const num = i + 1, head = `<span class="num">${num}판 · ${names[i]}</span>`;
       if (!fled.has(num)) {
-        return `<div class="tile"><span class="num">${num}판</span><span class="flee none">도망 없음</span><span class="res">${res}</span></div>`;
+        return `<div class="tile">${head}<span class="flee none">도망 없음</span><span class="res">${res}</span></div>`;
       }
       k += 1;
-      const pen = k > 2;
-      const shown = pen && res !== 'red 승' ? `<s>${res}</s> → <b>red 승</b>` : res;
-      return `<div class="tile${pen ? ' pen' : ''}"><span class="num">${num}판</span>` +
+      const pen = k > 1;
+      const shown = pen ? '30초 순간 종료 → <b>red 승</b>' : res;
+      return `<div class="tile${pen ? ' pen' : ''}">${head}` +
         `<span class="flee">blue 도망 ${k}회 · ${pen ? 'blue 패' : '봐줌'}</span>` +
         `<span class="res">${shown}</span></div>`;
+    }).join('');
+  })();
+
+  // --- a match: the five starts -----------------------------------------------------
+  (function starts() {
+    const STARTS = [
+      { t: '나란히', s: [[-5000, 0], [5000, 180]], k: 15,
+        note: '3시·9시 방향으로 10 km 떨어져, 서로 반대 방향으로 출발합니다.' },
+      { t: '나란히 · 자리 바꿈', s: [[5000, 180], [-5000, 0]], k: 15,
+        note: '1판에서 red와 blue의 자리를 바꿉니다.' },
+      { t: '추격 · red가 쫓음', s: [[-1000, 90], [1000, 90]], k: 40, chaser: 0,
+        note: 'red가 blue 2 km 뒤에서 같은 방향으로 출발합니다. 사거리(1.5 km) 바로 밖입니다.' },
+      { t: '추격 · blue가 쫓음', s: [[1000, 90], [-1000, 90]], k: 40, chaser: 1,
+        note: '3판에서 자리를 바꿔 blue가 쫓습니다.' },
+      { t: '정면', s: [[-5000, 90], [5000, 270]], k: 15, exact: true,
+        note: '10 km 떨어져 정확히 마주 보고 출발합니다.' },
+    ];
+    const TEAMS = ['red', 'blue'];
+    document.getElementById('starts').innerHTML = STARTS.map((c, i) => {
+      const W = 200, H = 150, cy = 66;
+      const P = c.s.map(([x, h]) => [W / 2 + x / 1000 * c.k, cy, h]);
+      let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${i + 1}판 ${c.t}의 출발 위치">`;
+      s += `<rect width="${W}" height="${H}" fill="url(#grid)"/>`;
+      if (c.chaser !== undefined) {
+        const [x, y, h] = P[c.chaser];
+        s += cone(x, y, h, 1.5 * c.k, TEAMS[c.chaser]);
+      }
+      P.forEach(([x, y, h], j) => {
+        const [ex, ey] = pt(x, y, h, 30);
+        s += line(x, y, ex, ey, `path ${TEAMS[j]}`);
+      });
+      P.forEach(([x, y, h], j) => {
+        s += jet(x, y, h, TEAMS[j]);
+        s += text(x, y + (h === 0 ? 24 : -22), TEAMS[j], `${TEAMS[j]}-t`);
+      });
+      const [a, b] = [Math.min(P[0][0], P[1][0]), Math.max(P[0][0], P[1][0])];
+      const dy = 118, km = Math.round((b - a) / c.k);
+      s += `<path class="dim" d="M${n(a)},${dy} H${n(b)} M${n(a)},${dy - 4} v8 M${n(b)},${dy - 4} v8"/>`;
+      s += text((a + b) / 2, dy + 14, `${km} km`, 'muted');
+      s += '</svg>';
+      const jitter = c.exact ? '흔들림 없음' : '방향 ±10° · 속도 ±10%';
+      return `<article class="card">${s}<div class="body">` +
+        `<span class="geo">${i + 1}판</span><h3>${c.t}</h3>` +
+        `<p class="note">${c.note}</p><span class="geo">${jitter}</span></div></article>`;
     }).join('');
   })();
 })();
