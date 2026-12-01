@@ -200,10 +200,6 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
     <p class="eyebrow">project_wvr · 1대1 시합</p>
     <h1>시합 교전 규칙</h1>
     <p class="lede">시합에 두 가지 규칙이 바뀝니다. 기총 피해는 얼마나 정확히 조준했는지와 상대의 어느 쪽에서 쐈는지에 따라 달라지고, 일방적으로 도망가는 판은 한 대진에서 두 번까지만 봐줍니다.</p>
-    <div class="scope" role="note">
-      <strong>시합에만 적용됩니다.</strong>
-      <span><code>match.py</code>와 리그 경기에만 적용됩니다. 학습(<code>train.py</code>)은 기존 규칙 그대로입니다: 초당 0.33 고정 피해, 도망 판정 없음. 새 규칙에 맞춰 학습하고 싶다면 보상 함수에서 직접 반영하세요. 보상 함수가 받는 <code>info</code>에 <code>ata_lead</code>, <code>aa</code>, <code>range</code>, <code>range_rate</code>가 있습니다.</span>
-    </div>
   </header>
 
   <section aria-labelledby="h-rules">
@@ -325,31 +321,7 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
     <p class="legend">예시: blue가 2, 3, 5, 8번째 판에서 도망한 경우. 5번째와 8번째 판은 blue가 체력에서 앞섰어도 blue의 패가 됩니다.</p>
   </section>
 
-  <section aria-labelledby="h-sum">
-    <h2 id="h-sum">정리</h2>
-    <div class="two">
-      <div>
-        <h3>달라지는 것</h3>
-        <ul>
-          <li>꼬리를 잡는 것이 핵심이 됩니다. 뒤에서 정확히 조준하면 기존보다 최대 3배 빨리 격추합니다.</li>
-          <li>정면이나 옆에서 쏘면 피해가 0.15 이하로 줄어듭니다. 정면으로 마주 지나가며 서로 깎는 것만으로는 잘 격추되지 않습니다.</li>
-          <li>원뿔 안에 들어가기만 하면 되던 것이, 원뿔 중앙에 정확히 두어야 하는 것으로 바뀝니다.</li>
-          <li>체력에서 조금 앞선 뒤 달아나 시간을 끄는 것은 한 대진에 두 번까지만 통합니다.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>그대로인 것</h3>
-        <ul>
-          <li>학습(<code>train.py</code>) 환경 전체</li>
-          <li>사격 범위: 조준오차 30° 이내, 거리 150–1,500 m</li>
-          <li>락: 범위 안에 1초</li>
-          <li>체력 1.0, 시간 제한 120 s. 시간이 다 되면 체력이 많은 쪽이 이기고, 차이가 0.02 이내면 무승부(timeout)</li>
-          <li>고도 실격: 20,000 ft ± 1,000 ft</li>
-        </ul>
-      </div>
-    </div>
-    <p class="foot">그림은 위에서 내려다본 평면도이고 위쪽이 북쪽입니다. 실제 계산은 고도 차이까지 포함한 3차원이며, 조준오차는 리드를 반영한 조준점을 기준으로 잽니다. 그림에서는 이해를 돕기 위해 조준점을 blue 위치에 그렸습니다.</p>
-  </section>
+  <p class="foot">그림은 위에서 내려다본 평면도이고 위쪽이 북쪽입니다. 실제 계산은 고도 차이까지 포함한 3차원이며, 조준오차는 리드를 반영한 조준점을 기준으로 잽니다. 그림에서는 이해를 돕기 위해 조준점을 blue 위치에 그렸습니다.</p>
 </main>
 
 <script>
