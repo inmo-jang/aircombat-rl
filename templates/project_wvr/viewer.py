@@ -280,13 +280,15 @@ def _flee_line(env, team):
 
 
 def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
-          caption=None, close_when_done=False):
+          caption=None, close_when_done=False, keep_window=False):
     """Fly the engagements `plan` yields until it runs out or the window closes.
 
     `caption` is shown in the window title and the header -- a league puts the
-    group and the match there.  `close_when_done` closes the window once the
-    last result has been on screen, instead of waiting for ESC.  Returns True
-    if `plan` ran out, False if the window was closed first.
+    group and the match there.  `close_when_done` returns once the last result
+    has been on screen, instead of waiting for ESC.  `keep_window` leaves the
+    window open when it returns, and a later call draws into that same window,
+    where and as big as it was left -- one window for a whole league.  Returns
+    True if `plan` ran out, False if the window was closed first.
 
     `env` is an `ArenaEnv` with `blue` as its opponent; `red` flies its red
     seat throughout, so each team keeps its colour while the starts swap.
@@ -297,8 +299,14 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
     """
     duel = env._combat
     weapon = Weapon.from_env(env)
-    sc, fonts, clock = render.open_window(
-        f"project_wvr  -  {caption + '  -  ' if caption else ''}{red.name} vs {blue.name}")
+    title = f"project_wvr  -  {caption + '  -  ' if caption else ''}{red.name} vs {blue.name}"
+    if keep_window and pygame.display.get_init() and pygame.display.get_surface() is not None:
+        # the window a previous call left open: same place, same size
+        pygame.display.set_caption(f"aircombat - {title}")
+        sc, fonts, clock = (pygame.Surface((render.Layout.W, render.Layout.H)),
+                            render.fonts(), pygame.time.Clock())
+    else:
+        sc, fonts, clock = render.open_window(title)
     f_big, f, fs = fonts
     f_speed = pygame.font.SysFont("consolas,menlo,monospace", 40, bold=True)
     W, H = sc.get_size()
@@ -483,5 +491,6 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
         render.present(sc)
         clock.tick(20.0 * speed if speed else 0)
 
-    pygame.quit()
+    if not (keep_window and done):
+        pygame.quit()
     return done
