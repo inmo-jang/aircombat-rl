@@ -1,3 +1,12 @@
 # training output
 results/
 
+# Submissions and other local teams stay local.  Only the folders that ship
+# with the template -- the starting point and the practice opponents -- are kept.
+players/*
+!players/trainee/
+!players/policy_*_share/
+
+# Local publisher credentials; never share with students or upload to the Site.
+.league-publisher.json
+

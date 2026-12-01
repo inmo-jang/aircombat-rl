@@ -14,6 +14,9 @@ runs/
 # TacView recordings
 *.acmi
 
+# The league's public website: a separate project with its own git history.
+/sites/
+
 # Screen captures.  The raw grab is an intermediate -- a 25 s desktop
 # recording is 175 MB, which GitHub refuses outright at 100 MB.  What ships
 # is the GIF made from it, which lives next to the README that shows it.
