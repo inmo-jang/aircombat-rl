@@ -6,6 +6,7 @@ results/
 players/*
 !players/trainee/
 !players/policy_*_share/
+players_*/
 
 # Local publisher credentials; never share with students or upload to the Site.
 .league-publisher.json

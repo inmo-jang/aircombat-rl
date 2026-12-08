@@ -41,6 +41,8 @@ TEAM = {   # body, trail, cone (idle), cone (in WEZ), TacView colour and 3D mode
 SPEEDS = (1.0, 2.0, 4.0, 0.0)          # TAB cycles these.  0 = uncapped
 SPEED_MIN, SPEED_MAX = 0.125, 64.0
 HOLD_S = 2.0                           # the result stays this long at 1x
+DRAW_FPS = 40.0                        # frames drawn per second at most; faster replays
+MAX_STEPS_PER_FRAME = 8                # step more often between frames ("x max": this many)
 RESULT = {"kill": "red", "died": "blue"}
 ALT_REF_FT = 20_000.0                  # the altitude both start at, and are held to
 
@@ -280,15 +282,17 @@ def _flee_line(env, team):
 
 
 def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
-          caption=None, close_when_done=False, keep_window=False):
+          caption=None, close_when_done=False, keep_window=False, window_size=None):
     """Fly the engagements `plan` yields until it runs out or the window closes.
 
     `caption` is shown in the window title and the header -- a league puts the
     group and the match there.  `close_when_done` returns once the last result
     has been on screen, instead of waiting for ESC.  `keep_window` leaves the
     window open when it returns, and a later call draws into that same window,
-    where and as big as it was left -- one window for a whole league.  Returns
-    True if `plan` ran out, False if the window was closed first.
+    where and as big as it was left -- one window for a whole league.
+    `window_size` is the (width, height) a new window opens at; its place
+    comes from `SDL_VIDEO_WINDOW_POS` if set.  Returns True if `plan` ran out,
+    False if the window was closed first.
 
     `env` is an `ArenaEnv` with `blue` as its opponent; `red` flies its red
     seat throughout, so each team keeps its colour while the starts swap.
@@ -306,7 +310,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
         sc, fonts, clock = (pygame.Surface((render.Layout.W, render.Layout.H)),
                             render.fonts(), pygame.time.Clock())
     else:
-        sc, fonts, clock = render.open_window(title)
+        sc, fonts, clock = render.open_window(title, window_size)
     f_big, f, fs = fonts
     f_speed = pygame.font.SysFont("consolas,menlo,monospace", 40, bold=True)
     W, H = sc.get_size()
@@ -384,7 +388,12 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
                 elif e.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                     speed = SPEED_MAX if not speed else max(speed / 2, SPEED_MIN)
 
-        if not done and not paused and outcome is None:
+        # Fast replays step several times per drawn frame: drawing is the
+        # expensive part, and a big window cannot be redrawn 160 times a second.
+        per_frame = max(1, round(20.0 * speed / DRAW_FPS)) if speed else MAX_STEPS_PER_FRAME
+        for _ in range(per_frame):
+            if done or paused or outcome is not None:
+                break
             obs, _, term, trunc, info = env.step(red.act(obs))
             wall += 1.0 / 20.0
             for team in ("red", "blue"):
@@ -489,7 +498,7 @@ def watch(env, red, blue, plan, *, speed=1.0, sinks=(), on_result=None,
                           True, DIM), (18, H - foot_h + 5))
 
         render.present(sc)
-        clock.tick(20.0 * speed if speed else 0)
+        clock.tick(20.0 * speed / per_frame if speed else 0)
 
     if not (keep_window and done):
         pygame.quit()
